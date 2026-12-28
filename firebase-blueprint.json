@@ -1,0 +1,418 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private campus user profile containing role metadata, academic details, and contact info.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["student", "admin", "worker"] },
+        "rollNumber": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "department": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "year": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "section": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 10, "pattern": "^([0-9]{10})?$" },
+        "designation": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "employeeId": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "workerField": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "fakeReportCount": { "type": "number" },
+        "blocked": { "type": "boolean" },
+        "blockedReason": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "blockedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "department", "phone", "createdAt", "updatedAt"]
+    },
+    "WorkerRecord": {
+      "title": "Worker Record",
+      "description": "Trusted RBAC record for approved campus field workers (plumber, electrician, gardener, etc.).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "field": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 10, "pattern": "^([0-9]{10})?$" },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "field", "phone", "active", "createdBy", "createdAt"]
+    },
+    "WorkerRequest": {
+      "title": "Worker Access Request",
+      "description": "Pending, approved, or rejected registration request for field maintenance workers.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "field": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 10, "pattern": "^([0-9]{10})?$" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewNote": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "reviewedBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "field", "phone", "status", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Trusted RBAC marker document granting designation-based administrator access.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "designation": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "employeeId": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "AdminRequest": {
+      "title": "Administrator Approval Request",
+      "description": "Pending, approved, or rejected request for campus administrator privileges.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "designation": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "department": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "employeeId": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewNote": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "reviewedBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "designation", "department", "employeeId", "status", "createdAt"]
+    },
+    "RollNumberIndex": {
+      "title": "Roll Number Uniqueness Lock",
+      "description": "Atomic non-PII lock document ensuring unique student roll numbers.",
+      "type": "object",
+      "properties": {
+        "rollNumber": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^2[0-9]761A0[A-Z0-9]{3}$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rollNumber", "uid", "createdAt"]
+    },
+    "StudentRanking": {
+      "title": "Student Ranking Entry",
+      "description": "Non-PII verified sustainability ranking summary for department, year, section, and individual leaderboards.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "rollNumber": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "year": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "section": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "verifiedPoints": { "type": "number" },
+        "verifiedActivities": { "type": "number" },
+        "verifiedReports": { "type": "number" },
+        "resolvedReports": { "type": "number" },
+        "fakeReportCount": { "type": "number" },
+        "blocked": { "type": "boolean" },
+        "ratingSum": { "type": "number" },
+        "ratingCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "department", "verifiedPoints", "verifiedActivities", "verifiedReports", "resolvedReports", "updatedAt"]
+    },
+    "GreenActivity": {
+      "title": "Green Activity Submission",
+      "description": "Verified or pending sustainability activity, challenge, or verified environmental report eligible for Green Points.",
+      "type": "object",
+      "properties": {
+        "activityId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "rollNumber": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "activityType": { "type": "string", "enum": ["Environmental Report", "Green Activity", "Sustainability Challenge"] },
+        "sourceReportId": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "points": { "type": "number" },
+        "verificationStatus": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "department": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "year": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "section": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "verifiedBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "verifiedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["activityId", "studentUid", "studentName", "activityType", "description", "points", "verificationStatus", "department", "createdAt"]
+    },
+    "PointsTransaction": {
+      "title": "Points Transaction",
+      "description": "Immutable audit ledger entry created when an authorized administrator verifies a student activity.",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "activityId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "points": { "type": "number" },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "department": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "year": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "section": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "verifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["transactionId", "studentUid", "activityId", "points", "reason", "createdAt", "verifiedBy"]
+    },
+    "Report": {
+      "title": "Environmental Issue Report",
+      "description": "Campus sustainability issue submitted by a student and managed by administrators.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "department": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "year": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "section": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "verifiedForPoints": { "type": "boolean" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Water Leakage",
+            "Electricity Wastage",
+            "Waste Management",
+            "Poor Green Space Maintenance",
+            "Environmental Pollution",
+            "Other Environmental Issues"
+          ]
+        },
+        "description": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "building": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+        "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Urgent"] },
+        "observedDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "status": { "type": "string", "enum": ["Pending", "In Progress", "Resolved"] },
+        "adminRemarks": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "resolutionNotes": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "assignedWorkerUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "assignedWorkerName": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "assignedWorkerField": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "workerStatus": { "type": "string", "enum": ["Unassigned", "Assigned", "In Progress", "Work Completed", "Flagged as Fake"] },
+        "workerNotes": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "workerUpdatedAt": { "type": "string", "format": "date-time" },
+        "hasStudentPhoto": { "type": "boolean" },
+        "hasWorkerPhoto": { "type": "boolean" },
+        "fakeReportFlagged": { "type": "boolean" },
+        "fakeReportConfirmed": { "type": "boolean" },
+        "reportRating": { "type": "number" },
+        "statusHistory": { "type": "array", "description": "Bounded status history list (max 20 entries)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reportId", "userId", "reporterName", "title", "category",
+        "description", "location", "building", "priority", "observedDate",
+        "status", "adminRemarks", "resolutionNotes", "statusHistory",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ReportPhoto": {
+      "title": "Report Photo Attachments",
+      "description": "Compressed JPEG/PNG/WebP data URLs stored separately from report lists to keep queries fast.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workerUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "studentPhoto": { "type": "string", "minLength": 0, "maxLength": 260000 },
+        "workerPhoto": { "type": "string", "minLength": 0, "maxLength": 260000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportId", "studentUid", "updatedAt"]
+    },
+    "SustainabilityTip": {
+      "title": "Sustainability Tip",
+      "description": "Actionable eco-friendly tip curated by campus sustainability administrators.",
+      "type": "object",
+      "properties": {
+        "tipId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 600 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Save Water", "Save Electricity", "Waste Management",
+            "Reduce Pollution", "Protect Green Spaces"
+          ]
+        },
+        "impactNote": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tipId", "title", "description", "category", "impactNote", "createdAt", "updatedAt"]
+    },
+    "IssueCategory": {
+      "title": "Issue Category",
+      "description": "Configurable campus environmental issue categories.",
+      "type": "object",
+      "properties": {
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "targetResolutionHours": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["categoryId", "name", "description", "targetResolutionHours", "active", "createdAt", "updatedAt"]
+    },
+    "CampusAnnouncement": {
+      "title": "Campus Announcement",
+      "description": "Public campus sustainability updates posted by administrators.",
+      "type": "object",
+      "properties": {
+        "announcementId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["announcementId", "title", "body", "category", "createdBy", "createdAt"]
+    },
+    "CampusSettings": {
+      "title": "Campus Settings",
+      "description": "Campus sustainability program configuration maintained by admins.",
+      "type": "object",
+      "properties": {
+        "campusName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "contactEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "academicYear": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "officeLocation": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["campusName", "contactEmail", "academicYear", "officeLocation", "updatedBy", "updatedAt"]
+    },
+    "PublicCampusStats": {
+      "title": "Public Campus Statistics",
+      "description": "Non-PII aggregate report counts synced from verified Firestore report operations.",
+      "type": "object",
+      "properties": {
+        "totalReports": { "type": "number" },
+        "pendingReports": { "type": "number" },
+        "inProgressReports": { "type": "number" },
+        "resolvedReports": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["totalReports", "pendingReports", "inProgressReports", "resolvedReports", "updatedAt"]
+    },
+    "ActiveIssueLock": {
+      "title": "Active Issue Deduplication Lock",
+      "description": "Atomic non-PII lock enforcing first-writer-wins deduplication for identical (location, building, category) reports.",
+      "type": "object",
+      "properties": {
+        "dedupeKey": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "location": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "building": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Water Leakage",
+            "Electricity Wastage",
+            "Waste Management",
+            "Poor Green Space Maintenance",
+            "Environmental Pollution",
+            "Other Environmental Issues"
+          ]
+        },
+        "status": { "type": "string", "enum": ["Pending", "In Progress", "Resolved"] },
+        "duplicateCount": { "type": "number", "minimum": 0 },
+        "lastDuplicateAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dedupeKey", "reportId", "location", "building", "category", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles isolated to the owner and authorized admins."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator role and designation assignments."
+    },
+    "/adminRequests/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRequest" },
+      "description": "Pending, approved, and rejected administrator approval requests."
+    },
+    "/workers/{userId}": {
+      "schema": { "$ref": "#/entities/WorkerRecord" },
+      "description": "Trusted field maintenance worker role and specialty registry."
+    },
+    "/workerRequests/{userId}": {
+      "schema": { "$ref": "#/entities/WorkerRequest" },
+      "description": "Pending, approved, and rejected field worker registration requests."
+    },
+    "/rollNumbers/{rollKey}": {
+      "schema": { "$ref": "#/entities/RollNumberIndex" },
+      "description": "Atomic non-PII lock enforcing unique student roll numbers."
+    },
+    "/studentRankings/{userId}": {
+      "schema": { "$ref": "#/entities/StudentRanking" },
+      "description": "Non-PII student sustainability totals for leaderboards."
+    },
+    "/greenActivities/{activityId}": {
+      "schema": { "$ref": "#/entities/GreenActivity" },
+      "description": "Student sustainability activities and verification records."
+    },
+    "/pointsTransactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/PointsTransaction" },
+      "description": "Immutable Green Points ledger written only by authorized administrators."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Environmental issue reports scoped by reporter UID, assigned worker UID, or admin permission."
+    },
+    "/reportPhotos/{reportId}": {
+      "schema": { "$ref": "#/entities/ReportPhoto" },
+      "description": "Compressed student and worker problem/fix photos separated from list queries."
+    },
+    "/sustainabilityTips/{tipId}": {
+      "schema": { "$ref": "#/entities/SustainabilityTip" },
+      "description": "Curated sustainability tips visible to all campus members."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/IssueCategory" },
+      "description": "Admin-managed issue category definitions."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/CampusAnnouncement" },
+      "description": "Public campus sustainability announcements."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/CampusSettings" },
+      "description": "Campus sustainability configuration document."
+    },
+    "/publicStats/{statId}": {
+      "schema": { "$ref": "#/entities/PublicCampusStats" },
+      "description": "Non-PII aggregate report counts for public overview."
+    },
+    "/activeIssueLocks/{lockKey}": {
+      "schema": { "$ref": "#/entities/ActiveIssueLock" },
+      "description": "Atomic non-PII lock ensuring duplicate (location, building, category) complaints are blocked until resolved."
+    }
+  }
+}

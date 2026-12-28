@@ -1,0 +1,6 @@
+{
+  "name": "Green Campus",
+  "description": "Smart Campus Sustainability Management System for reporting environmental issues, tracking resolutions, and promoting eco-friendly practices.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

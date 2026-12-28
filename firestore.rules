@@ -1,0 +1,1063 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helper primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'ramchaitanya1813@gmail.com';
+    }
+
+    function hasAdminDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function adminDoc() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || hasAdminDoc();
+    }
+
+    function isApprovingAdmin() {
+      return isBootstrappedAdmin() || (
+        hasAdminDoc() && (
+          adminDoc().designation in ['Principal', 'Campus Administrator']
+        )
+      );
+    }
+
+    function canManageReport(reportData) {
+      return isBootstrappedAdmin() || (
+        hasAdminDoc() && (
+          adminDoc().designation in ['Principal', 'Vice Principal', 'Campus Administrator', 'Maintenance Staff'] ||
+          (adminDoc().designation == 'Head of Department (HOD)' && 'department' in reportData && reportData.department == adminDoc().department)
+        )
+      );
+    }
+
+    function canVerifyActivity(activityDept) {
+      return isBootstrappedAdmin() || (
+        hasAdminDoc() && (
+          adminDoc().designation in ['Principal', 'Vice Principal', 'Campus Administrator', 'Sustainability Coordinator'] ||
+          (adminDoc().designation in ['Head of Department (HOD)', 'Faculty'] && adminDoc().department == activityDept)
+        )
+      );
+    }
+
+    function canManageWorkers() {
+      return isBootstrappedAdmin() || (
+        hasAdminDoc() && (
+          adminDoc().designation in ['Principal', 'Vice Principal', 'Campus Administrator', 'Maintenance Staff']
+        )
+      );
+    }
+
+    function hasWorkerDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/workers/$(request.auth.uid));
+    }
+
+    function workerDoc() {
+      return get(/databases/$(database)/documents/workers/$(request.auth.uid)).data;
+    }
+
+    function isWorker() {
+      return hasWorkerDoc() && workerDoc().active == true;
+    }
+
+    function isBlockedUser() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && ('blocked' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.blocked == true;
+    }
+
+    function isValidWorkerTaskStatus(s) {
+      return s in ['Unassigned', 'Assigned', 'In Progress', 'Work Completed', 'Flagged as Fake'];
+    }
+
+    function isValidPhotoDataUrl(url) {
+      return url is string && url.size() <= 260000
+        && (url.size() == 0 || url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.size() >= 3 && email.size() <= 160 && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidReportCategory(category) {
+      return category in [
+        'Water Leakage',
+        'Electricity Wastage',
+        'Waste Management',
+        'Poor Green Space Maintenance',
+        'Environmental Pollution',
+        'Other Environmental Issues'
+      ];
+    }
+
+    function isValidPriority(priority) {
+      return priority in ['Low', 'Medium', 'High', 'Urgent'];
+    }
+
+    function isValidStatus(status) {
+      return status in ['Pending', 'In Progress', 'Resolved'];
+    }
+
+    function isValidTipCategory(category) {
+      return category in [
+        'Save Water',
+        'Save Electricity',
+        'Waste Management',
+        'Reduce Pollution',
+        'Protect Green Spaces'
+      ];
+    }
+
+    function isValidActivityType(t) {
+      return t in ['Environmental Report', 'Green Activity', 'Sustainability Challenge'];
+    }
+
+    function isValidHistoryEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['status', 'remark', 'updatedBy', 'updatedAt'])
+        && entry.keys().hasOnly(['status', 'remark', 'updatedBy', 'updatedAt'])
+        && isValidStatus(entry.status)
+        && entry.remark is string && entry.remark.size() <= 500
+        && entry.updatedBy is string && entry.updatedBy.size() >= 1 && entry.updatedBy.size() <= 100
+        && entry.updatedAt is string && entry.updatedAt.size() >= 10 && entry.updatedAt.size() <= 40;
+    }
+
+    // Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'department', 'phone', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'name', 'email', 'role', 'rollNumber', 'department',
+          'year', 'section', 'phone', 'designation', 'employeeId',
+          'workerField', 'fakeReportCount', 'blocked', 'blockedReason', 'blockedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isValidEmail(data.email)
+        && data.role in ['student', 'admin', 'worker']
+        && (!('rollNumber' in data) || (data.rollNumber is string && data.rollNumber.size() <= 40))
+        && data.department is string && data.department.size() <= 120
+        && (!('year' in data) || (data.year is string && data.year.size() <= 20))
+        && (!('section' in data) || (data.section is string && data.section.size() <= 20))
+        && isValidPhone(data.phone)
+        && (!('designation' in data) || (data.designation is string && data.designation.size() <= 80))
+        && (!('employeeId' in data) || (data.employeeId is string && data.employeeId.size() <= 40))
+        && (!('workerField' in data) || (data.workerField is string && data.workerField.size() <= 80))
+        && (!('fakeReportCount' in data) || (data.fakeReportCount is number && data.fakeReportCount >= 0))
+        && (!('blocked' in data) || data.blocked is bool)
+        && (!('blockedReason' in data) || (data.blockedReason is string && data.blockedReason.size() <= 400))
+        && (!('blockedAt' in data) || data.blockedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkerRecord(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'field', 'phone', 'active', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'field', 'phone', 'active', 'createdBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isValidEmail(data.email)
+        && data.field is string && data.field.size() >= 2 && data.field.size() <= 80
+        && isValidPhone(data.phone)
+        && data.active is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWorkerRequest(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'field', 'phone', 'status', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'field', 'phone', 'status', 'reviewNote', 'reviewedBy', 'reviewedAt', 'createdAt'])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidEmail(data.email)
+        && data.field is string && data.field.size() >= 2 && data.field.size() <= 80
+        && isValidPhone(data.phone)
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('reviewNote' in data) || (data.reviewNote is string && data.reviewNote.size() <= 400))
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128))
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReportPhoto(data) {
+      return data.keys().hasAll(['reportId', 'studentUid', 'updatedAt'])
+        && data.keys().hasOnly(['reportId', 'studentUid', 'workerUid', 'studentPhoto', 'workerPhoto', 'updatedAt'])
+        && data.reportId is string && data.reportId.size() >= 1 && data.reportId.size() <= 64 && data.reportId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.studentUid)
+        && (!('workerUid' in data) || (data.workerUid is string && data.workerUid.size() <= 128))
+        && (!('studentPhoto' in data) || isValidPhotoDataUrl(data.studentPhoto))
+        && (!('workerPhoto' in data) || isValidPhotoDataUrl(data.workerPhoto))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'designation', 'department', 'employeeId', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && isValidEmail(data.email)
+        && (!('designation' in data) || (data.designation is string && data.designation.size() <= 80))
+        && (!('department' in data) || (data.department is string && data.department.size() <= 120))
+        && (!('employeeId' in data) || (data.employeeId is string && data.employeeId.size() <= 40))
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminRequest(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'designation', 'department', 'employeeId', 'status', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'designation', 'department', 'employeeId', 'status', 'reviewNote', 'reviewedBy', 'reviewedAt', 'createdAt'])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidEmail(data.email)
+        && data.designation is string && data.designation.size() >= 2 && data.designation.size() <= 80
+        && data.department is string && data.department.size() >= 2 && data.department.size() <= 120
+        && data.employeeId is string && data.employeeId.size() <= 40
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('reviewNote' in data) || (data.reviewNote is string && data.reviewNote.size() <= 400))
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128))
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStudentRoll(roll) {
+      return roll is string && roll.size() == 10 && roll.matches('^2[0-9]761A0[A-Z0-9]{3}$');
+    }
+
+    function isValidPhone(phone) {
+      return phone is string && (phone == '' || (phone.size() == 10 && phone.matches('^[0-9]{10}$')));
+    }
+
+    function isValidRollIndex(data) {
+      return data.keys().hasAll(['rollNumber', 'uid', 'createdAt'])
+        && data.keys().hasOnly(['rollNumber', 'uid', 'createdAt'])
+        && isValidStudentRoll(data.rollNumber)
+        && isValidId(data.uid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStudentRanking(data) {
+      return data.keys().hasAll(['uid', 'name', 'department', 'verifiedPoints', 'verifiedActivities', 'verifiedReports', 'resolvedReports', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'name', 'rollNumber', 'department', 'year', 'section',
+          'verifiedPoints', 'verifiedActivities', 'verifiedReports', 'resolvedReports',
+          'fakeReportCount', 'blocked', 'ratingSum', 'ratingCount', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && (!('rollNumber' in data) || (data.rollNumber is string && data.rollNumber.size() <= 40))
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 120
+        && (!('year' in data) || (data.year is string && data.year.size() <= 20))
+        && (!('section' in data) || (data.section is string && data.section.size() <= 20))
+        && data.verifiedPoints is number && data.verifiedPoints >= 0
+        && data.verifiedActivities is number && data.verifiedActivities >= 0
+        && data.verifiedReports is number && data.verifiedReports >= 0
+        && data.resolvedReports is number && data.resolvedReports >= 0
+        && (!('fakeReportCount' in data) || (data.fakeReportCount is number && data.fakeReportCount >= 0))
+        && (!('blocked' in data) || data.blocked is bool)
+        && (!('ratingSum' in data) || (data.ratingSum is number && data.ratingSum >= 0))
+        && (!('ratingCount' in data) || (data.ratingCount is number && data.ratingCount >= 0))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGreenActivity(data) {
+      return data.keys().hasAll(['activityId', 'studentUid', 'studentName', 'activityType', 'description', 'points', 'verificationStatus', 'department', 'createdAt'])
+        && data.keys().hasOnly([
+          'activityId', 'studentUid', 'studentName', 'rollNumber', 'activityType',
+          'sourceReportId', 'description', 'points', 'verificationStatus',
+          'department', 'year', 'section', 'createdAt', 'verifiedBy', 'verifiedAt'
+        ])
+        && data.activityId is string && data.activityId.size() >= 1 && data.activityId.size() <= 64 && data.activityId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.studentUid)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100
+        && (!('rollNumber' in data) || (data.rollNumber is string && data.rollNumber.size() <= 40))
+        && isValidActivityType(data.activityType)
+        && (!('sourceReportId' in data) || (data.sourceReportId is string && data.sourceReportId.size() <= 64))
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 600
+        && data.points is number && data.points >= 1 && data.points <= 100
+        && data.verificationStatus in ['pending', 'verified', 'rejected']
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 120
+        && (!('year' in data) || (data.year is string && data.year.size() <= 20))
+        && (!('section' in data) || (data.section is string && data.section.size() <= 20))
+        && (!('verifiedBy' in data) || (data.verifiedBy is string && data.verifiedBy.size() <= 128))
+        && (!('verifiedAt' in data) || data.verifiedAt is timestamp)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPointsTransaction(data) {
+      return data.keys().hasAll(['transactionId', 'studentUid', 'activityId', 'points', 'reason', 'createdAt', 'verifiedBy'])
+        && data.keys().hasOnly(['transactionId', 'studentUid', 'activityId', 'points', 'reason', 'department', 'year', 'section', 'createdAt', 'verifiedBy'])
+        && data.transactionId is string && data.transactionId.size() >= 1 && data.transactionId.size() <= 64 && data.transactionId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.studentUid)
+        && data.activityId is string && data.activityId.size() >= 1 && data.activityId.size() <= 64 && data.activityId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.points is number && data.points >= 1 && data.points <= 100
+        && data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 200
+        && (!('department' in data) || (data.department is string && data.department.size() <= 120))
+        && (!('year' in data) || (data.year is string && data.year.size() <= 20))
+        && (!('section' in data) || (data.section is string && data.section.size() <= 20))
+        && isValidId(data.verifiedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'reportId', 'userId', 'reporterName', 'title', 'category',
+          'description', 'location', 'building', 'priority', 'observedDate',
+          'status', 'adminRemarks', 'resolutionNotes', 'statusHistory',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reportId', 'userId', 'reporterName', 'department', 'year', 'section',
+          'verifiedForPoints', 'title', 'category',
+          'description', 'location', 'building', 'latitude', 'longitude', 'priority', 'observedDate',
+          'status', 'adminRemarks', 'resolutionNotes', 'statusHistory',
+          'assignedWorkerUid', 'assignedWorkerName', 'assignedWorkerField',
+          'workerStatus', 'workerNotes', 'workerUpdatedAt',
+          'hasStudentPhoto', 'hasWorkerPhoto',
+          'fakeReportFlagged', 'fakeReportConfirmed', 'reportRating',
+          'createdAt', 'updatedAt'
+        ])
+        && data.reportId is string && data.reportId.size() >= 1 && data.reportId.size() <= 64 && data.reportId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.userId)
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 100
+        && (!('department' in data) || (data.department is string && data.department.size() <= 120))
+        && (!('year' in data) || (data.year is string && data.year.size() <= 20))
+        && (!('section' in data) || (data.section is string && data.section.size() <= 20))
+        && (!('verifiedForPoints' in data) || data.verifiedForPoints is bool)
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && isValidReportCategory(data.category)
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 1500
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 100
+        && data.building is string && data.building.size() >= 1 && data.building.size() <= 100
+        && (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90))
+        && (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180))
+        && isValidPriority(data.priority)
+        && data.observedDate is string && data.observedDate.size() == 10 && data.observedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isValidStatus(data.status)
+        && data.adminRemarks is string && data.adminRemarks.size() <= 1000
+        && data.resolutionNotes is string && data.resolutionNotes.size() <= 1000
+        && (!('assignedWorkerUid' in data) || (data.assignedWorkerUid is string && data.assignedWorkerUid.size() <= 128))
+        && (!('assignedWorkerName' in data) || (data.assignedWorkerName is string && data.assignedWorkerName.size() <= 100))
+        && (!('assignedWorkerField' in data) || (data.assignedWorkerField is string && data.assignedWorkerField.size() <= 80))
+        && (!('workerStatus' in data) || isValidWorkerTaskStatus(data.workerStatus))
+        && (!('workerNotes' in data) || (data.workerNotes is string && data.workerNotes.size() <= 1000))
+        && (!('workerUpdatedAt' in data) || data.workerUpdatedAt is timestamp)
+        && (!('hasStudentPhoto' in data) || data.hasStudentPhoto is bool)
+        && (!('hasWorkerPhoto' in data) || data.hasWorkerPhoto is bool)
+        && (!('fakeReportFlagged' in data) || data.fakeReportFlagged is bool)
+        && (!('fakeReportConfirmed' in data) || data.fakeReportConfirmed is bool)
+        && (!('reportRating' in data) || (data.reportRating is number && data.reportRating >= 1 && data.reportRating <= 5))
+        && data.statusHistory is list && data.statusHistory.size() >= 1 && data.statusHistory.size() <= 20
+        && isValidHistoryEntry(data.statusHistory[0])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSustainabilityTip(data) {
+      return data.keys().hasAll(['tipId', 'title', 'description', 'category', 'impactNote', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['tipId', 'title', 'description', 'category', 'impactNote', 'createdAt', 'updatedAt'])
+        && data.tipId is string && data.tipId.size() >= 1 && data.tipId.size() <= 64 && data.tipId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 600
+        && isValidTipCategory(data.category)
+        && data.impactNote is string && data.impactNote.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIssueCategory(data) {
+      return data.keys().hasAll(['categoryId', 'name', 'description', 'targetResolutionHours', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['categoryId', 'name', 'description', 'targetResolutionHours', 'active', 'createdAt', 'updatedAt'])
+        && data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 64 && data.categoryId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 400
+        && data.targetResolutionHours is number && data.targetResolutionHours >= 1 && data.targetResolutionHours <= 720
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['announcementId', 'title', 'body', 'category', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['announcementId', 'title', 'body', 'category', 'createdBy', 'createdAt'])
+        && data.announcementId is string && data.announcementId.size() >= 1 && data.announcementId.size() <= 64 && data.announcementId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 5 && data.body.size() <= 600
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCampusSettings(data) {
+      return data.keys().hasAll(['campusName', 'contactEmail', 'academicYear', 'officeLocation', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['campusName', 'contactEmail', 'academicYear', 'officeLocation', 'updatedBy', 'updatedAt'])
+        && data.campusName is string && data.campusName.size() >= 2 && data.campusName.size() <= 120
+        && isValidEmail(data.contactEmail)
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20
+        && data.officeLocation is string && data.officeLocation.size() >= 2 && data.officeLocation.size() <= 140
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicStats(data) {
+      return data.keys().hasAll(['totalReports', 'pendingReports', 'inProgressReports', 'resolvedReports', 'updatedAt'])
+        && data.keys().hasOnly(['totalReports', 'pendingReports', 'inProgressReports', 'resolvedReports', 'updatedAt'])
+        && data.totalReports is number && data.totalReports >= 0
+        && data.pendingReports is number && data.pendingReports >= 0
+        && data.inProgressReports is number && data.inProgressReports >= 0
+        && data.resolvedReports is number && data.resolvedReports >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActiveIssueLock(data) {
+      return data.keys().hasAll(['dedupeKey', 'reportId', 'location', 'building', 'category', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['dedupeKey', 'reportId', 'location', 'building', 'category', 'status', 'duplicateCount', 'lastDuplicateAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.dedupeKey)
+        && data.reportId is string && data.reportId.size() >= 1 && data.reportId.size() <= 64 && data.reportId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 100
+        && data.building is string && data.building.size() >= 1 && data.building.size() <= 100
+        && isValidReportCategory(data.category)
+        && isValidStatus(data.status)
+        && (!('duplicateCount' in data) || (data.duplicateCount is number && data.duplicateCount >= 0))
+        && (!('lastDuplicateAt' in data) || data.lastDuplicateAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 1. User profiles (PII isolated to owner or authorized admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().email is string
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().uid == request.auth.uid
+            && incoming().email == request.auth.token.email
+            && (!('blocked' in incoming()) || incoming().blocked == false)
+            && (!('fakeReportCount' in incoming()) || incoming().fakeReportCount == 0)
+            && (
+              (incoming().role == 'student' && (!('rollNumber' in incoming()) || incoming().rollNumber == '' || isValidStudentRoll(incoming().rollNumber)))
+              || (
+                incoming().role == 'worker'
+                && ('workerField' in incoming())
+                && incoming().workerField is string
+                && incoming().workerField.size() >= 2
+                && incoming().workerField.size() <= 80
+              )
+              || isBootstrappedAdmin()
+            )
+          ) ||
+          (isApprovingAdmin() && incoming().role == 'admin') ||
+          (canManageWorkers() && incoming().role == 'worker')
+        );
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: owner updates permitted personal profile fields only (never role, blocked, fakeReportCount, or locked rollNumber)
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && (!('rollNumber' in incoming()) || !('rollNumber' in existing()) || existing().rollNumber == '' || incoming().rollNumber == existing().rollNumber)
+            && (!('rollNumber' in incoming()) || incoming().rollNumber == '' || (('rollNumber' in existing()) && incoming().rollNumber == existing().rollNumber) || isValidStudentRoll(incoming().rollNumber))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'rollNumber', 'department', 'year', 'section', 'phone', 'updatedAt'])
+          ) ||
+          // Action: approving admin elevates role or updates academic/designation metadata
+          (
+            isApprovingAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'department', 'name', 'phone', 'rollNumber', 'year', 'section',
+              'designation', 'employeeId', 'workerField', 'fakeReportCount', 'blocked', 'blockedReason', 'blockedAt', 'updatedAt'
+            ])
+          ) ||
+          // Action: worker-managing admin approves worker role/field
+          (
+            canManageWorkers()
+            && incoming().role == 'worker'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'workerField', 'phone', 'name', 'updatedAt'])
+          ) ||
+          // Action: operational admin updates fake report strike count or blocked status for student moderation
+          (
+            isAdmin()
+            && existing().role == 'student'
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fakeReportCount', 'blocked', 'blockedReason', 'blockedAt', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isApprovingAdmin();
+    }
+
+    // 2. Trusted Admin RBAC registry
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().grantedBy == request.auth.uid
+        && isApprovingAdmin();
+      allow update: if isValidId(userId)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && isApprovingAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['designation', 'department', 'employeeId', 'grantedBy']);
+      allow delete: if isValidId(userId) && isApprovingAdmin();
+    }
+
+    // 3. Administrator Approval Requests
+    match /adminRequests/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isApprovingAdmin());
+      allow list: if isApprovingAdmin();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidAdminRequest(incoming())
+        && incoming().uid == userId
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidAdminRequest(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && isApprovingAdmin()
+        && incoming().status in ['approved', 'rejected']
+        && incoming().reviewedBy == request.auth.uid
+        && incoming().reviewedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewNote', 'reviewedBy', 'reviewedAt']);
+      allow delete: if isValidId(userId) && isApprovingAdmin();
+    }
+
+    // 3b. Trusted Field Worker registry (plumber, electrician, gardener, etc.)
+    match /workers/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidWorkerRecord(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && (
+          (canManageWorkers() && incoming().createdBy == request.auth.uid)
+          || (
+            incoming().uid == request.auth.uid
+            && incoming().email == request.auth.token.email
+            && incoming().createdBy == request.auth.uid
+            && incoming().active == true
+          )
+        );
+      allow update: if isValidId(userId)
+        && isValidWorkerRecord(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && canManageWorkers()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'field', 'phone', 'active']);
+      allow delete: if isValidId(userId) && canManageWorkers();
+    }
+
+    // 3c. Field Worker Registration Requests
+    match /workerRequests/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || canManageWorkers());
+      allow list: if canManageWorkers();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidWorkerRequest(incoming())
+        && incoming().uid == userId
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidWorkerRequest(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && canManageWorkers()
+        && incoming().status in ['approved', 'rejected']
+        && incoming().reviewedBy == request.auth.uid
+        && incoming().reviewedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewNote', 'reviewedBy', 'reviewedAt']);
+      allow delete: if isValidId(userId) && canManageWorkers();
+    }
+
+    // 4. Atomic Roll Number uniqueness lock (no PII stored)
+    match /rollNumbers/{rollKey} {
+      allow get: if isSignedIn() && isValidId(rollKey);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(rollKey)
+        && isValidRollIndex(incoming())
+        && incoming().rollNumber == rollKey
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(rollKey) && isApprovingAdmin();
+    }
+
+    // 5. Non-PII Student Ranking summaries (for department/year/section/student leaderboards)
+    match /studentRankings/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidStudentRanking(incoming())
+        && incoming().uid == userId
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().uid == request.auth.uid
+            && incoming().verifiedPoints == 0
+            && incoming().verifiedActivities == 0
+            && incoming().verifiedReports == 0
+            && incoming().resolvedReports == 0
+          ) ||
+          isAdmin()
+        );
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidStudentRanking(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          // Action: owner syncs non-point profile label fields only (never points or counts)
+          (
+            isOwner(userId)
+            && incoming().verifiedPoints == existing().verifiedPoints
+            && incoming().verifiedActivities == existing().verifiedActivities
+            && incoming().verifiedReports == existing().verifiedReports
+            && incoming().resolvedReports == existing().resolvedReports
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'department', 'year', 'section', 'updatedAt'])
+          ) ||
+          // Action: authorized admin updates verified points, report counts, fake strikes, blocked flag, and ratings
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'rollNumber', 'department', 'year', 'section',
+              'verifiedPoints', 'verifiedActivities', 'verifiedReports', 'resolvedReports',
+              'fakeReportCount', 'blocked', 'ratingSum', 'ratingCount', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && isApprovingAdmin();
+    }
+
+    // 6. Green Activities (submitted by students as pending, verified by authorized admins)
+    match /greenActivities/{activityId} {
+      allow get: if isSignedIn()
+        && isValidId(activityId)
+        && (existing().studentUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().studentUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(activityId)
+        && isValidGreenActivity(incoming())
+        && incoming().activityId == activityId
+        && incoming().createdAt == request.time
+        && (
+          // Student submits pending green activity or challenge participation
+          (
+            !isBlockedUser()
+            && incoming().studentUid == request.auth.uid
+            && incoming().verificationStatus == 'pending'
+            && incoming().activityType in ['Green Activity', 'Sustainability Challenge']
+            && incoming().points == (incoming().activityType == 'Green Activity' ? 20 : 15)
+            && !('verifiedBy' in incoming())
+            && !('verifiedAt' in incoming())
+          ) ||
+          // Authorized admin creates a verified activity (e.g., verifying a genuine environmental report)
+          (
+            canVerifyActivity(incoming().department)
+            && incoming().verificationStatus == 'verified'
+            && incoming().verifiedBy == request.auth.uid
+            && incoming().verifiedAt == request.time
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidId(activityId)
+        && isValidGreenActivity(incoming())
+        && incoming().activityId == existing().activityId
+        && incoming().studentUid == existing().studentUid
+        && incoming().createdAt == existing().createdAt
+        && existing().verificationStatus == 'pending'
+        && canVerifyActivity(existing().department)
+        && incoming().verificationStatus in ['verified', 'rejected']
+        && incoming().verifiedBy == request.auth.uid
+        && incoming().verifiedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'points', 'verifiedBy', 'verifiedAt']);
+      allow delete: if isValidId(activityId) && isApprovingAdmin();
+    }
+
+    // 7. Immutable Points Transactions ledger
+    match /pointsTransactions/{transactionId} {
+      allow get: if isSignedIn()
+        && isValidId(transactionId)
+        && (existing().studentUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().studentUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(transactionId)
+        && isValidPointsTransaction(incoming())
+        && incoming().transactionId == transactionId
+        && canVerifyActivity(incoming().department)
+        && incoming().verifiedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 8. Environmental Issue Reports (preserved + department-scoped RBAC + assigned workers + fake/rating fields)
+    match /reports/{reportId} {
+      allow get: if isSignedIn()
+        && isValidId(reportId)
+        && (
+          existing().userId == request.auth.uid ||
+          (isWorker() && ('assignedWorkerUid' in existing()) && existing().assignedWorkerUid == request.auth.uid) ||
+          isAdmin()
+        );
+
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        (isWorker() && ('assignedWorkerUid' in existing()) && existing().assignedWorkerUid == request.auth.uid) ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn()
+        && !isBlockedUser()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().reportId == reportId
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'Pending'
+        && incoming().adminRemarks == ''
+        && incoming().resolutionNotes == ''
+        && (!('verifiedForPoints' in incoming()) || incoming().verifiedForPoints == false)
+        && (!('fakeReportConfirmed' in incoming()) || incoming().fakeReportConfirmed == false)
+        && (!('fakeReportFlagged' in incoming()) || incoming().fakeReportFlagged == false)
+        && (!('reportRating' in incoming()))
+        && incoming().statusHistory.size() == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().reportId == existing().reportId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Admin manages report, assigns worker, confirms fake reports, or rates report
+          (
+            canManageReport(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'category', 'priority', 'adminRemarks', 'resolutionNotes', 'statusHistory',
+              'verifiedForPoints', 'assignedWorkerUid', 'assignedWorkerName', 'assignedWorkerField',
+              'workerStatus', 'fakeReportFlagged', 'fakeReportConfirmed', 'reportRating', 'updatedAt'
+            ])
+          ) ||
+          // Assigned worker updates field work status, notes, photo flag, or flags fake report for admin review
+          (
+            isWorker()
+            && ('assignedWorkerUid' in existing())
+            && existing().assignedWorkerUid == request.auth.uid
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'workerStatus', 'workerNotes', 'workerUpdatedAt', 'hasWorkerPhoto',
+              'fakeReportFlagged', 'statusHistory', 'updatedAt'
+            ])
+          ) ||
+          // Submitting student toggles hasStudentPhoto right after uploading photo
+          (
+            !isBlockedUser()
+            && existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['hasStudentPhoto', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(reportId) && isApprovingAdmin();
+    }
+
+    // 8b. Report Photo Attachments (stored outside /reports list documents)
+    match /reportPhotos/{reportId} {
+      allow get: if isSignedIn()
+        && isValidId(reportId)
+        && exists(/databases/$(database)/documents/reports/$(reportId))
+        && (
+          get(/databases/$(database)/documents/reports/$(reportId)).data.userId == request.auth.uid ||
+          (isWorker() && ('assignedWorkerUid' in get(/databases/$(database)/documents/reports/$(reportId)).data) && get(/databases/$(database)/documents/reports/$(reportId)).data.assignedWorkerUid == request.auth.uid) ||
+          isAdmin()
+        );
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(reportId)
+        && isValidReportPhoto(incoming())
+        && incoming().reportId == reportId
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/reports/$(reportId))
+        && (
+          (
+            !isBlockedUser()
+            && get(/databases/$(database)/documents/reports/$(reportId)).data.userId == request.auth.uid
+            && incoming().studentUid == request.auth.uid
+            && !('workerPhoto' in incoming())
+          ) ||
+          (
+            isWorker()
+            && ('assignedWorkerUid' in get(/databases/$(database)/documents/reports/$(reportId)).data)
+            && get(/databases/$(database)/documents/reports/$(reportId)).data.assignedWorkerUid == request.auth.uid
+            && incoming().workerUid == request.auth.uid
+            && !('studentPhoto' in incoming())
+          ) ||
+          isAdmin()
+        );
+      allow update: if isSignedIn()
+        && isValidId(reportId)
+        && isValidReportPhoto(incoming())
+        && incoming().reportId == existing().reportId
+        && incoming().studentUid == existing().studentUid
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/reports/$(reportId))
+        && (
+          (
+            !isBlockedUser()
+            && existing().studentUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['studentPhoto', 'updatedAt'])
+          ) ||
+          (
+            isWorker()
+            && ('assignedWorkerUid' in get(/databases/$(database)/documents/reports/$(reportId)).data)
+            && get(/databases/$(database)/documents/reports/$(reportId)).data.assignedWorkerUid == request.auth.uid
+            && incoming().workerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['workerPhoto', 'workerUid', 'updatedAt'])
+          ) ||
+          isAdmin()
+        );
+      allow delete: if isValidId(reportId) && isApprovingAdmin();
+    }
+
+    // 9. Sustainability Tips (public readable, admin writable)
+    match /sustainabilityTips/{tipId} {
+      allow get: if isValidId(tipId);
+      allow list: if true;
+      allow create: if isValidId(tipId)
+        && isValidSustainabilityTip(incoming())
+        && isAdmin()
+        && incoming().tipId == tipId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(tipId)
+        && isValidSustainabilityTip(incoming())
+        && isAdmin()
+        && incoming().tipId == existing().tipId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'description', 'category', 'impactNote', 'updatedAt'
+        ]);
+      allow delete: if isValidId(tipId) && isAdmin();
+    }
+
+    // 10. Issue Categories (public reference, admin writable)
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isValidId(categoryId)
+        && isValidIssueCategory(incoming())
+        && isAdmin()
+        && incoming().categoryId == categoryId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(categoryId)
+        && isValidIssueCategory(incoming())
+        && isAdmin()
+        && incoming().categoryId == existing().categoryId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'targetResolutionHours', 'active', 'updatedAt'
+        ]);
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    // 11. Campus Announcements (public reference, admin writable)
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId);
+      allow list: if true;
+      allow create: if isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && isAdmin()
+        && incoming().announcementId == announcementId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
+
+    // 12. Campus Settings (signed-in readable, admin writable)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isValidId(settingId)
+        && isValidCampusSettings(incoming())
+        && isApprovingAdmin()
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && isValidCampusSettings(incoming())
+        && isApprovingAdmin()
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'campusName', 'contactEmail', 'academicYear', 'officeLocation', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 13. Public Campus Stats (non-PII aggregate counts for landing page)
+    match /publicStats/{statId} {
+      allow get: if isValidId(statId) && statId == 'campus';
+      allow list: if false;
+      allow create: if isValidId(statId)
+        && statId == 'campus'
+        && isValidPublicStats(incoming())
+        && isAdmin()
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(statId)
+        && statId == 'campus'
+        && isValidPublicStats(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalReports', 'pendingReports', 'inProgressReports', 'resolvedReports', 'updatedAt'
+            ])
+          ) ||
+          (
+            isSignedIn()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalReports', 'pendingReports', 'updatedAt'
+            ])
+            && incoming().totalReports == existing().totalReports + 1
+            && incoming().pendingReports == existing().pendingReports + 1
+            && incoming().inProgressReports == existing().inProgressReports
+            && incoming().resolvedReports == existing().resolvedReports
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 14. Atomic Active Issue Locks (non-PII first-writer-wins deduplication by place + building + category)
+    match /activeIssueLocks/{lockKey} {
+      allow get: if isSignedIn() && isValidId(lockKey);
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && !isBlockedUser()
+        && isValidId(lockKey)
+        && isValidActiveIssueLock(incoming())
+        && incoming().dedupeKey == lockKey
+        && incoming().status == 'Pending'
+        && (!('duplicateCount' in incoming()) || incoming().duplicateCount == 0)
+        && !('lastDuplicateAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(lockKey)
+        && isValidActiveIssueLock(incoming())
+        && incoming().dedupeKey == existing().dedupeKey
+        && incoming().updatedAt == request.time
+        && (
+          // First reporter re-opens a previously resolved issue slot
+          (
+            !isBlockedUser()
+            && existing().status == 'Resolved'
+            && incoming().status == 'Pending'
+            && incoming().createdAt == request.time
+            && (!('duplicateCount' in incoming()) || incoming().duplicateCount == 0)
+            && !('lastDuplicateAt' in incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'reportId', 'location', 'building', 'category', 'status', 'duplicateCount', 'lastDuplicateAt', 'createdAt', 'updatedAt'
+            ])
+          ) ||
+          // Duplicate attempt on an active issue atomically increments duplicateCount by exactly 1
+          (
+            !isBlockedUser()
+            && existing().status != 'Resolved'
+            && incoming().status == existing().status
+            && incoming().reportId == existing().reportId
+            && incoming().location == existing().location
+            && incoming().building == existing().building
+            && incoming().category == existing().category
+            && incoming().createdAt == existing().createdAt
+            && incoming().lastDuplicateAt == request.time
+            && incoming().duplicateCount is number
+            && (
+              (!('duplicateCount' in existing()) && incoming().duplicateCount == 1) ||
+              ('duplicateCount' in existing() && incoming().duplicateCount == existing().duplicateCount + 1)
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'duplicateCount', 'lastDuplicateAt', 'updatedAt'
+            ])
+          ) ||
+          // Admin syncs lock status when managing/resolving the linked report
+          (
+            isAdmin()
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(lockKey) && isAdmin();
+    }
+  }
+}
